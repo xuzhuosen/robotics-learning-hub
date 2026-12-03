@@ -234,6 +234,33 @@ fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padd
 .home-dashboard .focus-tasks { grid-template-columns: minmax(0, 1fr); }
 .home-dashboard .members { display: block; margin: 0; }
 .home-dashboard .member-row + .member-row { border-top: 1px solid #edf0e6; }
+.markdown-body { font-size: 13px; line-height: 1.85; color: #52634b; overflow-wrap: anywhere; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child { margin-bottom: 0; }
+#modal .markdown-body h1, #modal .markdown-body h2, #modal .markdown-body h3, #modal .markdown-body h4, #modal .markdown-body h5, #modal .markdown-body h6 { padding: 0; margin: 22px 0 9px; line-height: 1.5; color: var(--ink); }
+#modal .markdown-body h1 { font-size: 22px; }
+#modal .markdown-body h2 { font-size: 18px; }
+#modal .markdown-body h3 { font-size: 15px; }
+#modal .markdown-body h4, #modal .markdown-body h5, #modal .markdown-body h6 { font-size: 13px; }
+.markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body pre, .markdown-body blockquote, .markdown-table { margin: 10px 0; }
+.markdown-body ul, .markdown-body ol { padding-left: 23px; }
+.markdown-body li + li { margin-top: 5px; }
+.markdown-body li > p { margin: 5px 0; }
+.markdown-body li:has(> input[type="checkbox"]), .markdown-body li:has(> p > input[type="checkbox"]) { position: relative; list-style: none; line-height: 1.6; margin-block: 3px; }
+.markdown-body li:has(> p > input[type="checkbox"]) > p { margin: 0; }
+.markdown-body li:has(> p > input[type="checkbox"]) > p + p { margin-top: 4px; }
+.markdown-body input[type="checkbox"] { position: absolute; left: -20px; top: 4px; width: 13px; height: 13px; min-height: 13px; margin: 0; padding: 0; accent-color: #658649; }
+.markdown-body a { color: #3c754b; text-decoration: underline; text-underline-offset: 3px; }
+.markdown-body code { padding: 2px 5px; border-radius: 4px; background: #edf0e8; font: .92em Consolas, monospace; }
+.markdown-body pre { padding: 12px 14px; border-radius: 7px; background: #edf0e8; overflow-x: auto; white-space: pre; }
+.markdown-body pre code { padding: 0; background: none; }
+.markdown-body blockquote { border-left: 3px solid #c1d3b1; padding-left: 14px; color: #7b8b70; }
+.markdown-body img { display: block; max-width: 100%; height: auto; margin: 10px 0; border-radius: 6px; }
+.markdown-table { overflow-x: auto; }
+.markdown-body table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.markdown-body th, .markdown-body td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; }
+.markdown-body th { background: #f0f4e9; }
+.markdown-body hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .monthly-panel, .changes-panel { min-width: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .monthly-panel { background: #f5f8f0; }
 .progress-overview .section-heading { align-items: center; margin-bottom: 12px; gap: 10px; }

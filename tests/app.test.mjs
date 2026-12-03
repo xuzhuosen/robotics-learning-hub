@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as core from '../lib/core.mjs';
 import * as live from '../lib/live.mjs';
 import * as progress from '../lib/progress.mjs';
+import { renderMarkdown } from '../lib/markdown.mjs';
 import { taskIntakeMarker, parseTaskIntake } from '../lib/task-intake.mjs';
 
 async function mount(saved = null, options = {}) {
@@ -27,7 +28,7 @@ async function mount(saved = null, options = {}) {
   const source = (await readFile(new URL('../app.mjs', import.meta.url), 'utf8')).replace(/^import .*;\r?\n/gm, '');
   const imports = `const { ${Object.keys(core).join(', ')} } = core; const e = escapeHtml; const { readLiveIssues } = live; const { monthlyProgress } = progress;\n`;
   const clockDate = options.now ? class extends Date { constructor(...args) { super(...(args.length ? args : [options.now])); } static now() { return Date.parse(options.now); } } : Date;
-  const context = vm.createContext({ core, live, progress, taskIntakeMarker, console, Intl, Date: clockDate, URL, URLSearchParams, AbortController, Blob, location,
+  const context = vm.createContext({ core, live, progress, renderMarkdown, taskIntakeMarker, console, Intl, Date: clockDate, URL, URLSearchParams, AbortController, Blob, location,
     setTimeout: () => 0, clearTimeout() {},
     localStorage: { getItem: () => saved && JSON.stringify(saved) },
     document: { querySelector: element, querySelectorAll: () => [], addEventListener: (name, callback) => { events[name] = callback; } },
@@ -48,8 +49,29 @@ async function mount(saved = null, options = {}) {
   const click = action => events.click({ target: { closest: () => ({ dataset: { action }, classList: { contains: () => false } }) } });
   const submit = (id, values) => events.submit({ target: { id, values }, preventDefault() {} });
   const selectFilter = (key, value) => events.click({ target: { closest: () => ({ dataset: { taskFilter: key, filterValue: value } }) } });
-  return { element, route, click, submit, opened, selectFilter, files, requests };
+  const openTask = task => events.click({ target: { closest: () => ({ dataset: { task }, classList: { contains: () => false } }) } });
+  return { element, route, click, submit, opened, selectFilter, openTask, files, requests };
 }
+
+test('task details render the full Markdown body without duplicate next-step and acceptance sections', async () => {
+  const app = await mount();
+  const latest = JSON.parse(JSON.stringify(app.files['./data/issue-snapshot.json']));
+  latest.issues[0].body = '<!-- duck-lab-task:{"version":1} -->\n### 目标\n**完成标定**\n\n### 操作清单\n- [x] 检查 IMU\n- [ ] 校准零位\n\n' + '完整正文。'.repeat(400) + '\n\n### 结果与证据\n[末尾记录](https://github.com/alice/runtime/issues/2)';
+  latest.issues[0].html_url = 'https://github.com/alice/runtime/issues/1';
+  app.files['./data/issue-snapshot.json'] = latest;
+  await app.click('refresh');
+  app.openTask('alice/runtime#1');
+  const html = app.element('#modal').innerHTML;
+  assert.equal(app.element('#modal').className, 'wide-dialog');
+  assert.match(html, /<div class="markdown-body"><h3>目标<\/h3>/);
+  assert.match(html, /<strong>完成标定<\/strong>/);
+  assert.match(html, /<input checked="" disabled="" type="checkbox">/);
+  assert.match(html, /<input disabled="" type="checkbox">/);
+  assert.match(html, /<h3>结果与证据<\/h3>/);
+  assert.match(html, />末尾记录<\/a>/);
+  assert.doesNotMatch(html, /duck-lab-task|detail-block|<h3>下一步|怎样算完成|见关联 Issue/);
+  assert.match(html, /close-modal/);
+});
 
 test('refresh reads the latest deployed Project fields and Discussions without calling the anonymous API', async () => {
   const app = await mount();
