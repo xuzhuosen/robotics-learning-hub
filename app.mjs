@@ -59,8 +59,9 @@ function syncNote() {
   if (!repoUrl(config)) return `<div class="source-note">${icon('github')}<span>尚未连接项目仓库。</span><button data-action="settings">连接 GitHub ${icon('arrow')}</button></div>`;
   const cached = snapshotMatches(snapshot, config);
   const count = `${config.repositories.length} 个仓库 · ${state.issues.length} 条 Issues · ${state.discussions.length} 条 Discussions`;
-  const message = state.sync === 'loading' ? '正在读取各仓库的公开 Issues…' : state.sync === 'error' ? `${state.syncError} ${cached ? '保留部署时的数据。' : '当前没有可用快照。'}` : state.sync === 'snapshot' ? `数据截至 ${shortDate(snapshot.updatedAt)} · ${count}` : `Issues 已刷新 · ${count}`;
-  return `<div class="source-note ${state.sync === 'error' ? 'warning' : ''}">${icon(state.sync === 'loading' ? 'refresh' : 'github', state.sync === 'loading' ? 'spin' : '')}<span>${e(message)}${state.limited ? '（部分来源已达读取上限）' : ''}${state.warnings.length ? `<br>${state.warnings.map(e).join('<br>')}` : ''}</span><button data-action="refresh">${icon('refresh')}刷新 Issues</button></div>`;
+  const updatedAt = cached ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(snapshot.updatedAt)) : '';
+  const message = state.sync === 'loading' ? '正在刷新项目数据…' : state.sync === 'error' ? `${state.syncError} ${cached ? '继续显示最近可用的数据。' : '当前没有可用快照。'}` : state.sync === 'snapshot' ? `数据截至 ${updatedAt} · ${count}` : `Issues 已刷新 · ${count}`;
+  return `<div class="source-note ${state.sync === 'error' ? 'warning' : ''}">${icon(state.sync === 'loading' ? 'refresh' : 'github', state.sync === 'loading' ? 'spin' : '')}<span>${e(message)}${state.limited ? '（部分来源已达读取上限）' : ''}${state.warnings.length ? `<br>${state.warnings.map(e).join('<br>')}` : ''}</span><button data-action="refresh" ${state.sync === 'loading' ? 'disabled' : ''}>${icon('refresh')}刷新数据</button></div>`;
 }
 
 function duckArtwork() {
@@ -258,27 +259,47 @@ function reproduce() {
   openModal(`<div class="eyebrow">A REPRODUCIBLE RESULT</div><h2 id="modal-title">给未来的自己，留一条回来的路。</h2><div class="handbook"><h3>1. 固定实验条件</h3><p>记录主板、舵机、镜像、代码提交、模型、配置、测试地面与电量等相关条件。</p><h3>2. 写下执行步骤</h3><p>从什么状态开始，运行什么命令，期望看到什么；不要依赖记忆里的临时修改。</p><h3>3. 保留原始证据</h3><p>视频、日志、曲线和配置使用同一实验编号。说明假设、改变的变量和评价指标。</p><h3>4. 留下停止与恢复方式</h3><p>怎样停止当前运行，怎样回到已验证的配置；每个成功里程碑都留一个恢复点。</p><h3>5. 让伙伴试一次</h3><p>先区分“观察到的现象”和“推测的原因”，保留失败结果与适用范围。</p></div><div class="modal-actions">${button('experiment', '用模板记录实验', 'plus', 'button primary')}</div>`);
 }
 
-async function syncIssues(live = false) {
+async function syncIssues(refresh = false) {
   const request = ++state.request;
   state.issues = []; state.discussions = []; state.repositories = []; state.discussionCategories = []; state.warnings = []; state.syncError = ''; state.limited = false;
   if (!repoUrl(config)) { state.sync = 'idle'; renderShell(); return; }
-  const matchingSnapshot = snapshotMatches(snapshot, config);
+  let matchingSnapshot = snapshotMatches(snapshot, config);
   const mapOwners = issues => issues.map(issue => {
     const found = config.members.findIndex(m => m.github && (issue.assignees || []).some(a => a.login?.toLowerCase() === m.github.toLowerCase()));
     return { ...issue, matchedOwner: found < 0 ? null : found };
   });
-  if (matchingSnapshot) {
+  const applySnapshot = () => {
     state.issues = mapOwners(snapshot.issues);
     state.repositories = snapshot.repositories || [{ repository: snapshot.repository, labels: snapshot.labels || [] }];
     state.discussions = snapshot.discussions || [];
     state.discussionCategories = snapshot.discussionCategories || [];
     state.warnings = snapshot.warnings || [];
     state.limited = snapshot.limited;
-    if (!live) { state.sync = 'snapshot'; renderShell(); return; }
+  };
+  if (matchingSnapshot) {
+    applySnapshot();
+    if (!refresh) { state.sync = 'snapshot'; renderShell(); return; }
   }
   state.sync = 'loading'; renderShell();
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 20000);
   try {
+    if (refresh) {
+      try {
+        const response = await fetch('./data/issue-snapshot.json', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('暂时无法读取最新发布的数据，请稍后重试。');
+        const latest = await response.json();
+        if (request !== state.request) return;
+        if (!snapshotMatches(latest, config)) throw new Error('最新发布的数据与当前仓库设置不匹配。');
+        snapshot = latest;
+        matchingSnapshot = true;
+        applySnapshot();
+        state.sync = 'snapshot';
+        return;
+      } catch (error) {
+        if (request !== state.request) return;
+        if (matchingSnapshot || controller.signal.aborted) throw error;
+      }
+    }
     const result = await readLiveIssues(config, { signal: controller.signal, snapshot: matchingSnapshot ? snapshot : null });
     if (request !== state.request) return;
     state.issues = mapOwners(result.issues);
@@ -322,7 +343,7 @@ document.addEventListener('click', event => {
   if (action === 'new-task') newTask();
   if (action === 'ritual') ritual();
   if (action === 'reproduce') reproduce();
-  if (action === 'refresh') syncIssues(true);
+  if (action === 'refresh') return syncIssues(true);
   if (action === 'clear-task-filters') { state.taskFilters = emptyTaskFilters(); renderContent(); }
   if (action === 'download-config') { download('config.json', JSON.stringify(config, null, 2) + '\n', 'application/json'); toast('已下载当前已保存配置；提交到仓库后两人共享。'); }
   if (action === 'download-record') {

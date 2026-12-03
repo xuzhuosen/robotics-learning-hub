@@ -11,7 +11,7 @@ on:
   discussion_comment:
     types: [created, edited, deleted]
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7-59/15 * * * *'
   repository_dispatch:
     types: [github-sync]
   workflow_dispatch:

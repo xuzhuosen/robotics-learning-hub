@@ -60,10 +60,12 @@ label:rl status:"In progress" phase:train
 
 - `main` 分支推送。
 - 网站仓库 Issue、Discussion 及评论变动。
-- 每 15 分钟定时构建，补齐其他仓库事件和 Project 字段变动；GitHub 调度可能延迟。
+- 每小时的第 7、22、37、52 分钟计划构建，避开整点，补齐其他仓库事件和 Project 字段变动；GitHub 调度可能延迟或跳过运行，不保证 15 分钟内完成。
 - 手动运行工作流，或发送 `github-sync` repository_dispatch。
 
-“刷新 Issues”通过无令牌 REST API 更新各仓库任务正文、标签、关闭状态等 Issue 数据，保留快照中的 Project 字段与 Discussions。它不会即时更新阶段、Project 状态和讨论，也不持续轮询。API 限流或超时时保留最近一次可用数据；无数据时展示空状态。
+“刷新数据”以 `cache: no-store` 重新读取站点的 `data/issue-snapshot.json`，校验其仓库、Project 和讨论配置后，一次更新任务、Phase、Status 和 Discussions，并显示北京时间的快照更新时间。读取期间禁用刷新按钮。刷新不会触发构建；若 Project 刚修改而部署尚未完成，读到的仍是上次部署数据，可在 Actions 手动运行 Deploy learning space 后再次刷新。
+
+存在匹配快照时不会调用匿名 GitHub API；刷新失败或配置不匹配时保留最近可用的快照，并显示错误。请求编号防止较早请求覆盖后来的数据。仅当前设置没有匹配快照时，才通过无令牌 REST API 获取 Issues，此时无法获得新的 Project 字段或 Discussions，且可能遇到匿名限流。网站不持续轮询。
 
 构建逐个确认配置仓库为公开仓库，Project 也必须公开。任一仓库读取失败会中止构建，保留已部署版本。讨论或 Project 暂时失败时，可使用匹配配置的历史快照并保留原时间和警告；没有可用历史快照时读取失败会中止构建。
 

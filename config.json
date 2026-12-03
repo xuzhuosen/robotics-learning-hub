@@ -16,7 +16,7 @@
   },
   "discussions": { "enabled": true },
   "members": [
-    { "name": "你", "github": "", "focus": "电控 · 硬件 · 调试" },
-    { "name": "伙伴", "github": "", "focus": "仿真 · 软件 · 训练" }
+    { "name": "xzs", "github": "", "focus": "电控 · 硬件 · 调试" },
+    { "name": "zxd", "github": "zhengxd148-hash", "focus": "仿真 · 软件 · 训练" }
   ]
 }

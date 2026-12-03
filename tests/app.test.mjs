@@ -6,7 +6,7 @@ import * as core from '../lib/core.mjs';
 import * as live from '../lib/live.mjs';
 import { taskIntakeMarker, parseTaskIntake } from '../lib/task-intake.mjs';
 
-async function mount(saved = null) {
+async function mount(saved = null, options = {}) {
   const rawConfig = { owner: 'alice', repo: 'hub', repositories: ['alice/runtime', 'alice/rl'], project: { owner: 'alice', number: 1 }, discussions: { enabled: true } };
   const config = core.normalizeConfig(rawConfig);
   const space = JSON.parse(await readFile(new URL('../data/space.json', import.meta.url), 'utf8'));
@@ -22,6 +22,7 @@ async function mount(saved = null) {
   const events = {}, windowEvents = {}, opened = [];
   const location = { pathname: '/', hash: '#home' };
   const files = { './config.json': rawConfig, './data/space.json': space, './data/records.json': [], './data/issue-snapshot.json': snapshot };
+  const requests = [];
   const source = (await readFile(new URL('../app.mjs', import.meta.url), 'utf8')).replace(/^import .*;\r?\n/gm, '');
   const imports = `const { ${Object.keys(core).join(', ')} } = core; const e = escapeHtml; const { readLiveIssues } = live;\n`;
   const context = vm.createContext({ core, live, taskIntakeMarker, console, Intl, Date, URL, URLSearchParams, AbortController, Blob, location,
@@ -30,15 +31,70 @@ async function mount(saved = null) {
     document: { querySelector: element, querySelectorAll: () => [], addEventListener: (name, callback) => { events[name] = callback; } },
     window: { addEventListener: (name, callback) => { windowEvents[name] = callback; }, scrollTo() {}, open: url => opened.push(url) },
     FormData: class { constructor(target) { this.values = target.values; } get(key) { return this.values[key] ?? null; } getAll(key) { const value = this.values[key]; return Array.isArray(value) ? value : value ? [value] : []; } },
-    fetch: async url => { assert.ok(url in files, `Unexpected network request: ${url}`); return { ok: true, json: async () => files[url] }; }
+    fetch: async (url, init) => {
+      requests.push({ url, init });
+      if (options.fetcher) {
+        const response = await options.fetcher(url, init);
+        if (response) return response;
+      }
+      assert.ok(url in files, `Unexpected network request: ${url}`);
+      return { ok: true, json: async () => files[url] };
+    }
   });
   await vm.runInContext(imports + source, context);
   const route = id => { location.hash = `#${id}`; windowEvents.hashchange(); return element('#main').innerHTML; };
   const click = action => events.click({ target: { closest: () => ({ dataset: { action }, classList: { contains: () => false } }) } });
   const submit = (id, values) => events.submit({ target: { id, values }, preventDefault() {} });
   const selectFilter = (key, value) => events.click({ target: { closest: () => ({ dataset: { taskFilter: key, filterValue: value } }) } });
-  return { element, route, click, submit, opened, selectFilter };
+  return { element, route, click, submit, opened, selectFilter, files, requests };
 }
+
+test('refresh reads the latest deployed Project fields and Discussions without calling the anonymous API', async () => {
+  const app = await mount();
+  app.route('board');
+  const latest = JSON.parse(JSON.stringify(app.files['./data/issue-snapshot.json']));
+  latest.updatedAt = '2026-12-03T07:23:00Z';
+  latest.issues[0].project = { phase: 'start', status: 'doing' };
+  latest.issues[1].project = { phase: 'train', status: 'done' };
+  latest.discussions[0].title = '新发布的讨论';
+  app.files['./data/issue-snapshot.json'] = latest;
+  app.requests.length = 0;
+  await app.click('refresh');
+  assert.deepEqual(app.requests.map(item => item.url), ['./data/issue-snapshot.json']);
+  assert.equal(app.requests[0].init.cache, 'no-store');
+  assert.ok(app.requests[0].init.signal);
+  const board = app.element('#main').innerHTML;
+  assert.match(board, /数据截至 12\/03 15:23/);
+  assert.match(board, /01 · 让鸭子动起来/);
+  assert.match(board, /class="dot doing"/);
+  assert.match(board, /class="dot done"/);
+  assert.match(board, /刷新数据/);
+  assert.doesNotMatch(board, /刷新 Issues|限流/);
+  assert.match(app.route('activity'), /新发布的讨论/);
+});
+
+test('failed or mismatched snapshot refresh keeps cached tasks and never falls back to the anonymous API', async () => {
+  let failure = null;
+  const app = await mount(null, { fetcher: async url => {
+    if (url !== './data/issue-snapshot.json') return;
+    if (failure === 'offline') throw new TypeError('网络暂时不可用');
+    if (failure === 'http') return { ok: false, status: 503 };
+  } });
+  app.route('board');
+  for (failure of ['offline', 'http', 'mismatch']) {
+    if (failure === 'mismatch') app.files['./data/issue-snapshot.json'] = { updatedAt: '2026-12-03T00:00:00Z', issues: [] };
+    app.requests.length = 0;
+    await app.click('refresh');
+    assert.deepEqual(app.requests.map(item => item.url), ['./data/issue-snapshot.json']);
+    const board = app.element('#main').innerHTML;
+    assert.match(board, /alice\/runtime#1/);
+    assert.match(board, /alice\/rl#1/);
+    assert.match(board, /继续显示最近可用的数据/);
+    assert.doesNotMatch(board, /限流/);
+    assert.match(app.route('activity'), /训练方向讨论/);
+    app.route('board');
+  }
+});
 
 test('application renders the four MicroDuck phases, cross-repository board and Discussions from one snapshot', async () => {
   const app = await mount();
