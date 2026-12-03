@@ -19,6 +19,16 @@
 
 首页数量来自真实 Issues、Discussions 和 Markdown 文件。路线与候选建议不计为已开展工作。
 
+## 本月总结与状态历史
+
+首页按北京时间的当前自然月统计任务新增、任务完成和学习记录数量，同时展示当前 In progress 任务数、最多三项本月完成的任务，以及最近五次状态变更。
+
+任务新增使用 Issue 的 `created_at`；本月完成只统计当前为 Done、且最近一次进入 Done 发生在本月的任务，同一任务反复完成只计一次，已重新进入其他状态的任务不计入。完成时间优先取真实状态事件，没有状态历史时使用 Issue 的 `closed_at`，不会用正文编辑时间推测完成时间。缺少完成日期的 Done 任务另行标注，不计入本月。学习记录按文章元数据的 `date` 统计。
+
+构建读取 Project 条目时，同时获取对应 Issue 最近 100 条 Project 状态、关闭和重新打开事件。历史仅发布当前白名单公开仓库中的任务，Project 事件只匹配配置的公开 Project；不使用前后快照差异推测状态和时间。初次设置状态不算变更，Project 已进入 Done 后自动关闭 Issue 不重复计为一次变更。Issue 关闭期间的有效状态保持 Done，重新打开后恢复已知的 Project 状态，未设置时为 Backlog。
+
+快照的 `taskHistory` 保存变更前后状态、GitHub 事件时间和操作人，与任务和 Project 字段一起刷新。Project 读取失败时保留旧历史及其时间；读取超过每任务 100 条事件时提示统计可能不完整。没有 Project 历史的已关闭任务可用实际关闭时间显示一条记录，未知的前一状态显示“未记录”。
+
 ## 任务创建与字段初始化
 
 网站创建任务时先校验标题、仓库、Phase、Status 和领域标签，再打开 GitHub Issue 创建页。标题没有固定前缀；正文与 `.github/ISSUE_TEMPLATE/05-task.md` 使用相同的五段结构：目标、操作清单、完成标准、参考资料与前置任务、结果与证据。
@@ -39,6 +49,8 @@
 | 没有有效 Project Phase | 阶段未设置 |
 
 旧阶段和状态标签、隐藏初始化请求都不直接决定网站分类。普通 Issue 归为任务，带旧记录、进展、实验、想法或讨论标记的 Issue 被排除；PR、Draft Issue、私有内容不展示。旧 `[任务]` 前缀仍可识别，但新任务无需使用。
+
+负责人以 Issue 的 Assignees 为准，逐个匹配 `members[].github`：匹配时显示成员名称，未匹配时显示 `@GitHub账号`，多人指派全部显示；仅没有 Assignees 时显示“未指派”。浏览器保存的旧成员配置不会让实际已有负责人被显示为待认领。
 
 ## 筛选与发布入口
 
@@ -86,6 +98,8 @@ label:rl status:"In progress" phase:train
 | `lib/core.mjs` | 数据转换、任务模板、筛选与 URL 构造 |
 | `lib/task-intake.mjs` | 隐藏初始化请求的生成与校验 |
 | `lib/live.mjs` | 浏览器侧公开 Issue 读取 |
+| `lib/progress.mjs` | 北京时间的自然月与任务完成统计 |
+| `scripts/task-history.mjs` | GitHub 状态事件归一化与去重 |
 | `scripts/initialize-project-tasks.mjs` | Project 任务初始化 |
 | `scripts/snapshot.mjs` | Issues、Project 与 Discussions 快照 |
 | `scripts/records.mjs` | Markdown 文章索引 |

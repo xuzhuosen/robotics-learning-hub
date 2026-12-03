@@ -1,4 +1,5 @@
 import { normalizeConfig, issueKey, isTaskIssue } from '../lib/core.mjs';
+import { buildTaskHistory } from './task-history.mjs';
 
 const pageInfo = 'pageInfo { hasNextPage endCursor }';
 const phaseOptions = { start: 'start', train: 'train', expand: 'expand', improve: 'improve', create: 'improve', '01': 'start', '02': 'train', '03': 'expand', '04': 'improve' };
@@ -9,12 +10,21 @@ export async function readProject({ github, config }) {
   const query = `query($owner:String!,$number:Int!,$after:String) {
     ${setting.ownerType}(login:$owner) { projectV2(number:$number) { title url public
       items(first:100,after:$after) { ${pageInfo} nodes { isArchived
-        content { ... on Issue { number repository { nameWithOwner isPrivate } } }
+        content { ... on Issue { number repository { nameWithOwner isPrivate }
+          timelineItems(last:100,itemTypes:[PROJECT_V2_ITEM_STATUS_CHANGED_EVENT,CLOSED_EVENT,REOPENED_EVENT]) {
+            pageInfo { hasPreviousPage }
+            nodes { __typename
+              ... on ProjectV2ItemStatusChangedEvent { id createdAt previousStatus status actor { login } project { url public } }
+              ... on ClosedEvent { id createdAt actor { login } }
+              ... on ReopenedEvent { id createdAt actor { login } }
+            }
+          }
+        } }
         fieldValues(first:50) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } }
       } }
     } }
   }`;
-  const items = new Map();
+  const items = new Map(), timelines = new Map();
   let after = null, project;
   do {
     const result = await github.graphql(query, { owner: setting.owner, number: setting.number, after });
@@ -27,11 +37,12 @@ export async function readProject({ github, config }) {
       const fields = Object.fromEntries(item.fieldValues.nodes.filter(value => value.field).map(value => [value.field.name, value.name]));
       const rawPhase = fields[setting.phaseField] || '';
       const rawStatus = fields[setting.statusField] || '';
+      if (issue.timelineItems) timelines.set(`${issue.repository.nameWithOwner.toLowerCase()}#${issue.number}`, issue.timelineItems);
       items.set(`${issue.repository.nameWithOwner.toLowerCase()}#${issue.number}`, { phase: phaseOptions[rawPhase.toLowerCase()] || phaseOptions[rawPhase.slice(0, 2)] || null, status: statusOptions[rawStatus.toLowerCase()] || null, rawPhase, rawStatus });
     }
     after = current.items.pageInfo.hasNextPage ? current.items.pageInfo.endCursor : null;
   } while (after);
-  return { project, items };
+  return { project, items, timelines };
 }
 
 export async function readDiscussions({ github, config }) {
@@ -60,7 +71,7 @@ export async function readDiscussions({ github, config }) {
 
 export async function buildIssueSnapshot({ github, config: rawConfig, previous = null, now = () => new Date().toISOString() }) {
   const config = normalizeConfig(rawConfig);
-  const snapshot = { repository: `${config.owner}/${config.repo}`, repositories: [], updatedAt: null, limited: false, labels: [], issues: [], project: null, discussionsEnabled: config.discussions.enabled, discussions: [], discussionCategories: [], warnings: [] };
+  const snapshot = { repository: `${config.owner}/${config.repo}`, repositories: [], updatedAt: null, limited: false, labels: [], issues: [], project: null, taskHistory: null, discussionsEnabled: config.discussions.enabled, discussions: [], discussionCategories: [], warnings: [] };
   if (!config.repositories.length) { snapshot.repository = ''; return snapshot; }
   const timestamp = now();
   for (const target of config.repositories) {
@@ -73,7 +84,7 @@ export async function buildIssueSnapshot({ github, config: rawConfig, previous =
       const { data: batch } = await github.rest.issues.listForRepo({ ...target, state: 'all', sort: 'updated', direction: 'desc', per_page: 100, page });
       snapshot.issues.push(...batch.filter(item => !item.pull_request).map(item => ({
         repository: name, number: item.number, title: item.title, body: item.body, state: item.state,
-        html_url: item.html_url, updated_at: item.updated_at, comments: item.comments,
+        html_url: item.html_url, created_at: item.created_at, closed_at: item.closed_at, updated_at: item.updated_at, comments: item.comments,
         user: { login: item.user?.login }, assignees: (item.assignees || []).map(person => ({ login: person.login })),
         labels: (item.labels || []).map(label => typeof label === 'string' ? label : label.name)
       })));
@@ -84,9 +95,13 @@ export async function buildIssueSnapshot({ github, config: rawConfig, previous =
     snapshot.limited ||= source.limited;
   }
   snapshot.labels = snapshot.repositories[0].labels;
+  let timelines = new Map(), projectFresh = !config.project;
   if (config.project) {
     try {
-      const { project, items } = await readProject({ github, config });
+      const result = await readProject({ github, config });
+      const { project, items } = result;
+      timelines = result.timelines;
+      projectFresh = true;
       snapshot.project = { ...project, updatedAt: timestamp };
       for (const issue of snapshot.issues) {
         const fields = items.get(issueKey(issue).toLowerCase());
@@ -101,6 +116,13 @@ export async function buildIssueSnapshot({ github, config: rawConfig, previous =
       for (const issue of snapshot.issues) if (previousFields.get(issueKey(issue).toLowerCase())) issue.project = previousFields.get(issueKey(issue).toLowerCase());
       snapshot.warnings.push(`Project 暂未更新，保留 ${previous.project.updatedAt} 的字段：${error.message}`);
     }
+  }
+  if (projectFresh) {
+    snapshot.taskHistory = buildTaskHistory({ issues: snapshot.issues, timelines, config, updatedAt: timestamp });
+    if (snapshot.taskHistory.limited) snapshot.warnings.push('部分任务的状态历史超过最近 100 条事件，本月完成统计可能不完整。');
+  } else if (previous?.taskHistory) {
+    const visible = new Set(snapshot.issues.filter(isTaskIssue).map(issue => issueKey(issue).toLowerCase()));
+    snapshot.taskHistory = { ...previous.taskHistory, changes: previous.taskHistory.changes.filter(change => visible.has(issueKey(change).toLowerCase())) };
   }
   if (config.discussions.enabled) {
     try {

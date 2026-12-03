@@ -228,6 +228,64 @@ fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padd
 .task-card .task-card-heading h3 { flex: 1; min-width: 0; margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .task-card-heading > .mono { flex: none; color: #a1aa95; }
 .task-card-tags { margin-bottom: 6px; }
+.home-dashboard { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+.home-column { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.focus-panel { padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.home-dashboard .focus-tasks { grid-template-columns: minmax(0, 1fr); }
+.home-dashboard .members { display: block; margin: 0; }
+.home-dashboard .member-row + .member-row { border-top: 1px solid #edf0e6; }
+.monthly-panel, .changes-panel { min-width: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.monthly-panel { background: #f5f8f0; }
+.progress-overview .section-heading { align-items: center; margin-bottom: 12px; gap: 10px; }
+.progress-overview .section-heading h2 { font-size: 14px; }
+.monthly-panel .section-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.monthly-panel .eyebrow { color: #81966d; font-size: 9px; letter-spacing: .5px; }
+.month-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.month-metrics dt { font-size: 10px; color: #7d8d70; }
+.month-metrics dd { margin: 1px 0 0; font-size: 24px; line-height: 1.4; font-weight: 600; font-variant-numeric: tabular-nums; }
+.month-results { border-top: 1px solid var(--line); padding-top: 10px; }
+.month-results h3 { font-size: 10px; color: #7b8d6d; margin-bottom: 4px; }
+.month-results ul { list-style: none; margin: 0; padding: 0; }
+.month-results li { display: flex; align-items: flex-start; gap: 8px; }
+.month-results button { min-height: 26px; padding: 3px 0; text-align: left; font-size: 11px; overflow-wrap: anywhere; }
+.month-results button:hover { color: #6f914f; text-decoration: underline; text-underline-offset: 3px; }
+.month-check { display: flex; padding-top: 6px; color: #85a46a; }
+.month-check .icon { width: 14px; height: 14px; }
+.month-results > .muted, .progress-note { font-size: 11px; }
+.progress-note { color: #8b967f; margin-top: 12px; }
+.status-timeline { list-style: none; margin: 0; padding: 0; }
+.status-timeline li { display: flex; gap: 9px; padding: 8px 0; }
+.status-timeline li:first-child { padding-top: 0; }
+.status-timeline li:last-child { padding-bottom: 0; }
+.status-timeline li + li { border-top: 1px solid #edf0e8; }
+.timeline-marker { flex: none; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: #a8b19e; }
+.dot.backlog, .timeline-marker.backlog { background: #798493; }
+.dot.ready, .timeline-marker.ready { background: #3977c2; }
+.dot.doing, .timeline-marker.doing { background: #ca821e; }
+.dot.done, .timeline-marker.done { background: #388653; }
+.status-timeline a { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; align-items: center; flex: 1; min-width: 0; }
+.status-timeline a:hover strong { color: #6f914f; }
+.status-timeline strong { grid-column: 1; grid-row: 1; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 550; }
+.status-transition { grid-column: 1; grid-row: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: #9aa58e; }
+.status-transition .pill { padding: 0 6px; font-size: 9px; }
+.status-backlog { background: #e8ecf1; color: #4d5867; border: 1px solid #c9d1dc; }
+.status-ready { background: #dceaff; color: #20558e; border: 1px solid #aac9f0; }
+.status-doing { background: #ffedc4; color: #845000; border: 1px solid #edca79; }
+.status-done { background: #d8efdf; color: #24663b; border: 1px solid #9bcdac; }
+.task-state[class*="status-"] { padding: 1px 6px; border-radius: 12px; }
+.change-meta { display: contents; color: #929e87; font-size: 9px; }
+.change-meta time { grid-column: 2; grid-row: 1; white-space: nowrap; }
+.change-meta > span { grid-column: 2; grid-row: 2; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.progress-empty { padding: 12px 0; color: #8b987f; font-size: 11px; }
+@media (max-width: 920px) { .home-dashboard { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) {
+  .monthly-panel, .changes-panel, .focus-panel { padding: 14px; }
+  .progress-overview .section-heading h2 { font-size: 13px; }
+  .month-metrics { gap: 6px; }
+  .month-metrics dt { font-size: 9px; }
+  .month-metrics dd { font-size: 22px; }
+  .status-timeline a { column-gap: 6px; }
+}
 #modal { padding: 0; overflow: hidden; max-height: calc(100dvh - 24px); }
 #modal[open] { display: flex; flex-direction: column; }
 .modal-chrome { display: flex; justify-content: flex-end; align-items: center; flex: none; height: 38px; padding: 3px 12px; }

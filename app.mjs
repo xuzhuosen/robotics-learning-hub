@@ -1,6 +1,7 @@
 import { STATUSES, DOMAIN_LABELS, KINDS, escapeHtml as e, normalizeConfig, repoUrl, safeUrl, issueUrl, mergeTasks, filterTasks, parseTaskQuery, setTaskQueryFilter, recordBody, shortDate, projectUrl, discussionUrl, snapshotMatches } from './lib/core.mjs';
 import { readLiveIssues } from './lib/live.mjs';
 import { taskIntakeMarker } from './lib/task-intake.mjs';
+import { monthlyProgress } from './lib/progress.mjs';
 
 const icons = {
   home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
@@ -28,7 +29,7 @@ const icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" f
 const nav = [['home', '首页'], ['board', '任务'], ['activity', '记录与讨论'], ['roadmap', '学习路径']];
 const $ = selector => document.querySelector(selector);
 const emptyTaskFilters = () => ({ query: '', status: 'all', phase: 'all', repository: 'all', label: 'all', author: 'all', assignee: 'all' });
-const state = { route: 'home', query: '', taskFilters: emptyTaskFilters(), ideaKind: 'all', issues: [], discussions: [], repositories: [], discussionCategories: [], warnings: [], sync: 'idle', syncError: '', limited: false, selectedPhase: 'start', request: 0 };
+const state = { route: 'home', query: '', taskFilters: emptyTaskFilters(), ideaKind: 'all', issues: [], discussions: [], repositories: [], discussionCategories: [], taskHistory: null, warnings: [], sync: 'idle', syncError: '', limited: false, selectedPhase: 'start', request: 0 };
 let config, data, records = [];
 let snapshot = null;
 let toastTimer;
@@ -49,7 +50,17 @@ function download(name, content, type = 'text/markdown;charset=utf-8') {
 const button = (action, text, symbol = '', cls = 'button') => `<button class="${cls}" data-action="${action}">${symbol ? icon(symbol) : ''}${text}</button>`;
 const external = (url, label, cls = '') => `<a href="${e(safeUrl(url))}" target="_blank" rel="noopener noreferrer" class="${cls}">${e(label)}${icon('external')}</a>`;
 const memberName = owner => owner === null || owner === undefined ? '待认领' : config.members[owner]?.name || '待认领';
-const avatar = (owner, small = false) => `<span class="avatar ${owner === 1 ? 'lavender' : 'sage'} ${small ? 'small' : ''}" title="${e(memberName(owner))}">${e(memberName(owner).slice(0, 1))}</span>`;
+const avatar = (owner, small = false, label = memberName(owner)) => `<span class="avatar ${owner === 1 ? 'lavender' : 'sage'} ${small ? 'small' : ''}" title="${e(label)}">${e(label.replace(/^@/, '').slice(0, 1))}</span>`;
+function taskPeople(task) {
+  if (!task.issue) return `${avatar(task.owner, true)}${e(memberName(task.owner))}`;
+  const assignees = (task.issue.assignees || []).filter(person => person?.login);
+  if (!assignees.length) return `${avatar(null, true, '未指派')}<span>未指派</span>`;
+  return assignees.map(person => {
+    const owner = config.members.findIndex(member => member.github?.toLowerCase() === person.login.toLowerCase());
+    const label = owner >= 0 ? config.members[owner].name : `@${person.login}`;
+    return `${avatar(owner, true, label)}<span>${e(label)}</span>`;
+  }).join('');
+}
 const tasks = () => mergeTasks([], state.issues);
 const logs = () => records;
 const activity = () => [...state.discussions].sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
@@ -88,12 +99,24 @@ function emptyState(symbol, title, description, action = '') {
 function taskCard(task, compact = false) {
   const publisher = task.issue?.user?.login;
   const phase = data.phases.find(item => item.id === task.phase);
-  return `<button class="task-card ${compact ? 'compact' : ''}" data-task="${e(task.id)}"><div class="task-card-heading"><h3>${e(task.title)}</h3><span class="mono tiny">#${e(task.issue?.number || task.id)}</span></div>${task.tag ? `<div class="task-card-tags"><span class="tag green">${e(task.tag)}</span></div>` : ""}<span class="tiny muted">${phase ? `${e(phase.number)} · ${e(phase.name)}` : '阶段未设置'}</span>${publisher ? `<span class="task-publisher">${icon('github')} @${e(publisher)} 发布</span>` : ''}${compact ? '' : `<p>${e(task.next)}</p>`}<div class="task-card-bottom"><span class="task-person">${avatar(task.owner, true)}${e(memberName(task.owner))}</span><span class="task-state"><i class="dot ${task.status}"></i>${statusName(task.status)}</span></div></button>`;
+  return `<button class="task-card ${compact ? 'compact' : ''}" data-task="${e(task.id)}"><div class="task-card-heading"><h3>${e(task.title)}</h3><span class="mono tiny">#${e(task.issue?.number || task.id)}</span></div>${task.tag ? `<div class="task-card-tags"><span class="tag green">${e(task.tag)}</span></div>` : ""}<span class="tiny muted">${phase ? `${e(phase.number)} · ${e(phase.name)}` : '阶段未设置'}</span>${publisher ? `<span class="task-publisher">${icon('github')} @${e(publisher)} 发布</span>` : ''}${compact ? '' : `<p>${e(task.next)}</p>`}<div class="task-card-bottom"><span class="task-person">${taskPeople(task)}</span><span class="task-state status-${e(task.status)}"><i class="dot ${task.status}"></i>${statusName(task.status)}</span></div></button>`;
 }
 const recordUrl = record => `${repoUrl(config)}/blob/main/${String(record.path).split('/').map(encodeURIComponent).join('/')}`;
 function recordCard(record) {
   const phase = data.phases.find(item => item.id === (record.phase === 'create' ? 'improve' : record.phase));
   return `<article class="record-card"><div class="record-card-meta"><span>${phase ? `${e(phase.number)} · ${e(phase.name)}` : '学习记录'}</span><time datetime="${e(record.date)}">${e(record.date)}</time></div><h3>${e(record.title)}</h3><p>${e(record.excerpt || '打开文章查看完整记录。')}</p>${record.tags?.length ? `<div class="record-tags">${record.tags.map(tag => `<span>${e(tag)}</span>`).join('')}</div>` : ''}<div class="record-card-bottom"><span>${e(record.author || '仓库成员')}</span>${external(recordUrl(record), '查看文章', 'text-link')}</div></article>`;
+}
+function progressOverview() {
+  const changes = state.taskHistory?.changes || [];
+  const summary = monthlyProgress(state.issues, changes, logs(), new Date());
+  const [year, month] = summary.month.split('-');
+  const metrics = [['本月新增', summary.created.length], ['本月完成', summary.completed.length], ['In progress', summary.inProgress.length], ['本月记录', summary.records.length]];
+  const completed = summary.completed.slice(0, 3);
+  const visible = new Map(tasks().map(task => [task.id.toLowerCase(), task]));
+  const recent = changes.filter(change => visible.has(`${change.repository}#${change.number}`.toLowerCase()))
+    .toSorted((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 5);
+  const changeDate = value => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
+  return `<div class="home-column progress-overview"><section class="monthly-panel" aria-labelledby="monthly-heading"><div class="section-heading"><div><span class="eyebrow">${e(year)} / ${e(month)}</span><h2 id="monthly-heading">本月进度总结</h2></div><a class="text-link" href="#board">任务看板 ${icon('arrow')}</a></div><dl class="month-metrics">${metrics.map(([label, value]) => `<div><dt>${e(label)}</dt><dd>${value}</dd></div>`).join('')}</dl><div class="month-results"><h3>本月完成</h3>${completed.length ? `<ul>${completed.map(issue => `<li><span class="month-check">${icon('check')}</span><button data-task="${e(issue.repository)}#${issue.number}">${e(String(issue.title).replace(/^\[任务\]\s*/, ''))}</button></li>`).join('')}</ul>${summary.completed.length > completed.length ? `<a class="text-link" href="#board">共完成 ${summary.completed.length} 项任务 ${icon('arrow')}</a>` : ''}` : '<p class="muted">本月还没有已完成的任务。</p>'}</div>${summary.undatedCompletions.length ? `<p class="progress-note">另有 ${summary.undatedCompletions.length} 项 Done 缺少完成时间，未计入本月。</p>` : ''}</section><section class="changes-panel" aria-labelledby="changes-heading"><div class="section-heading"><h2 id="changes-heading">最近状态变更</h2><span class="tiny muted">最近 5 次</span></div>${recent.length ? `<ol class="status-timeline">${recent.map(change => { const task = visible.get(`${change.repository}#${change.number}`.toLowerCase()); return `<li><span class="timeline-marker ${change.to}"></span><a href="${e(safeUrl(task.issue.html_url))}" target="_blank" rel="noopener noreferrer"><strong title="${e(task.title)}">${e(task.title)}</strong><span class="status-transition"><span class="pill status-${e(change.from || 'unknown')}">${change.from ? e(statusName(change.from)) : '未记录'}</span><span aria-label="变更为">→</span><span class="pill status-${e(change.to)}">${e(statusName(change.to))}</span></span><span class="change-meta"><time datetime="${e(change.occurredAt)}">${e(changeDate(change.occurredAt))}</time>${change.actor ? `<span>@${e(change.actor)}</span>` : ''}</span></a></li>`; }).join('')}</ol>` : '<p class="progress-empty">暂无任务状态变更记录。</p>'}</section></div>`;
 }
 function homePage() {
   const all = tasks(); const completed = all.filter(t => t.status === 'done').length;
@@ -104,9 +127,9 @@ function homePage() {
   ].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 3);
   const date = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date());
   const openDiscussions = activity().filter(issue => issue.state === 'open').length;
-  const taskSection = all.length ? `<section>${sectionHeading('现在做什么', '只保留已经准备好或正在推进的任务。', '打开任务看板', 'board')}<div class="focus-note"><span class="tiny-label">本阶段焦点</span>${e(data.project.weeklyFocus)}</div><div class="focus-tasks">${ready.length ? ready.map(t => taskCard(t, true)).join('') : '<p class="muted">暂时没有正在推进的任务。</p>'}</div><div class="milestone-strip"><span class="milestone-icon">${icon('check')}</span><div><strong>阶段完成标准</strong><p>${e(data.project.goal)}</p></div></div></section>` : '';
+  const taskSection = all.length ? `<section class="focus-panel">${sectionHeading('现在做什么', '只保留已经准备好或正在推进的任务。', '打开任务看板', 'board')}<div class="focus-note"><span class="tiny-label">本阶段焦点</span>${e(data.project.weeklyFocus)}</div><div class="focus-tasks">${ready.length ? ready.map(t => taskCard(t, true)).join('') : '<p class="muted">暂时没有正在推进的任务。</p>'}</div><div class="milestone-strip"><span class="milestone-icon">${icon('check')}</span><div><strong>阶段完成标准</strong><p>${e(data.project.goal)}</p></div></div></section>` : '';
   const recentPanel = `<aside class="companion-panel"><div class="section-heading"><h2>最近记录与讨论</h2><a class="text-link" href="#activity">查看全部 ${icon('arrow')}</a></div>${recent.length ? `<div class="members">${recent.map(item => { const value = item.value; const url = item.type === 'record' ? recordUrl(value) : safeUrl(value.html_url); const title = item.type === 'record' ? value.title : String(value.title).replace(/^\[(想法|求助|讨论|记录|进展|实验)\]\s*/, ''); return `<a class="member-row" href="${e(url)}" target="_blank" rel="noopener noreferrer"><span class="stat-icon ${item.type === 'record' ? 'violet' : 'orange'}">${icon(item.type === 'record' ? 'logs' : 'chat')}</span><div><strong>${e(title)}</strong><p>${item.type === 'record' ? '记录' : '讨论'} · ${item.type === 'record' ? e(value.date.slice(5).replace('-', '/')) : shortDate(value.updated_at)}</p></div></a>`; }).join('')}</div>` : `<div class="ritual-card"><span class="eyebrow">ACTIVITY</span><h3>从第一篇记录开始。</h3>${button('new-record', '写一篇记录', 'plus', 'button')}</div>`}</aside>`;
-  return `${pageHeading('CURRENT PROJECT / MICRODUCK', '把 MicroDuck 跑起来，也把过程学明白。', `${e(date)} · 当前阶段：${e(data.project.stage)}`, button('new-record', '新增记录', 'plus', 'button primary'))}<section class="hero"><div class="hero-copy"><div class="hero-label"><span></span> PROJECT / 001</div><h2>MicroDuck<br>复刻学习计划</h2><p>${e(data.project.description)}</p><a class="button dark" href="#board">查看当前任务 ${icon('arrow')}</a></div>${duckArtwork()}</section><div class="stats-grid"><a href="#board" class="stat-card"><span class="stat-icon mint">${icon('board')}</span><div><span>任务进度</span><strong>${completed}<small> / ${all.length}</small></strong></div><span class="stat-caption">完成以验收为准</span></a><a href="#activity" class="stat-card"><span class="stat-icon violet">${icon('logs')}</span><div><span>学习记录</span><strong>${logs().length}<small> 篇</small></strong></div><span class="stat-caption">Markdown 文章</span></a><a href="#activity" class="stat-card"><span class="stat-icon orange">${icon('ideas')}</span><div><span>开放讨论</span><strong>${openDiscussions}<small> 个</small></strong></div><span class="stat-caption">GitHub Discussions</span></a></div><div class="dashboard-grid ${all.length ? '' : 'single'}">${taskSection}${recentPanel}</div><section class="bottom-section">${sectionHeading('MicroDuck 四阶段', '复现、理解、扩展与优化；阶段可以根据实际问题交叉推进。', '查看学习路径', 'roadmap')}<div class="journey-strip">${data.phases.map((p, i) => `<a href="#roadmap" class="journey-step ${i === 0 ? 'current' : ''}" data-phase-link="${p.id}"><span>${p.number}</span><div><strong>${e(p.name)}</strong><small>${e(p.state)}</small></div>${i < 3 ? icon('arrow') : ''}</a>`).join('')}</div></section>${syncNote()}`;
+  return `${pageHeading('CURRENT PROJECT / MICRODUCK', '把 MicroDuck 跑起来，也把过程学明白。', `${e(date)} · 当前阶段：${e(data.project.stage)}`, button('new-record', '新增记录', 'plus', 'button primary'))}<section class="hero"><div class="hero-copy"><div class="hero-label"><span></span> PROJECT / 001</div><h2>MicroDuck<br>复刻学习计划</h2><p>${e(data.project.description)}</p><a class="button dark" href="#board">查看当前任务 ${icon('arrow')}</a></div>${duckArtwork()}</section><div class="stats-grid"><a href="#board" class="stat-card"><span class="stat-icon mint">${icon('board')}</span><div><span>任务进度</span><strong>${completed}<small> / ${all.length}</small></strong></div><span class="stat-caption">完成以验收为准</span></a><a href="#activity" class="stat-card"><span class="stat-icon violet">${icon('logs')}</span><div><span>学习记录</span><strong>${logs().length}<small> 篇</small></strong></div><span class="stat-caption">Markdown 文章</span></a><a href="#activity" class="stat-card"><span class="stat-icon orange">${icon('ideas')}</span><div><span>开放讨论</span><strong>${openDiscussions}<small> 个</small></strong></div><span class="stat-caption">GitHub Discussions</span></a></div><div class="dashboard-grid home-dashboard">${progressOverview()}<div class="home-column">${taskSection}${recentPanel}</div></div><section class="bottom-section">${sectionHeading('MicroDuck 四阶段', '复现、理解、扩展与优化；阶段可以根据实际问题交叉推进。', '查看学习路径', 'roadmap')}<div class="journey-strip">${data.phases.map((p, i) => `<a href="#roadmap" class="journey-step ${i === 0 ? 'current' : ''}" data-phase-link="${p.id}"><span>${p.number}</span><div><strong>${e(p.name)}</strong><small>${e(p.state)}</small></div>${i < 3 ? icon('arrow') : ''}</a>`).join('')}</div></section>${syncNote()}`;
 }
 
 function roadmapPage() {
@@ -250,7 +273,7 @@ function newTask(repository = '') {
 function taskDetail(id) {
   const task = tasks().find(t => t.id === id); if (!task) return;
   const publisher = task.issue?.user?.login;
-  openModal(`<div class="eyebrow">MICRODUCK / ${e(task.id)}</div><h2 id="modal-title">${e(task.title)}</h2><div class="detail-meta">${task.tag ? `<span class="tag green">${e(task.tag)}</span>` : ""}<span class="pill">${statusName(task.status)}</span><span class="task-person">${avatar(task.owner, true)}${e(memberName(task.owner))}</span>${publisher ? `<span class="github-publisher">${icon('github')} @${e(publisher)} 发布</span>` : ''}</div><p class="detail-description">${e(task.description)}</p><div class="detail-block"><h3>下一步</h3><p>${e(task.next)}</p></div><div class="detail-block"><h3>怎样算完成</h3><p>${e(task.acceptance)}</p></div><p class="modal-note">${task.issue ? (task.issue.project ? '阶段与状态来自 GitHub Project 的 Phase、Status 字段；完成后关闭 Issue。' : '此任务尚未加入 Project。加入后设置 Phase 与 Status，完成后关闭 Issue。') : '这是起步计划。创建带有任务编号的 Issue 后，网站会读取发布者和状态。建议分工可在 data/space.json 修改。'}</p><div class="modal-actions">${task.issue ? external(task.issue.html_url, '打开任务与讨论', 'button primary') : `<button class="button primary" data-create-task="${e(task.id)}">${icon('github')}创建关联 Issue</button>`}<button class="button" data-task-record="${e(task.id)}">${icon('logs')}为此任务写记录</button></div>`);
+  openModal(`<div class="eyebrow">MICRODUCK / ${e(task.id)}</div><h2 id="modal-title">${e(task.title)}</h2><div class="detail-meta">${task.tag ? `<span class="tag green">${e(task.tag)}</span>` : ""}<span class="pill status-${e(task.status)}">${statusName(task.status)}</span><span class="task-person">${taskPeople(task)}</span>${publisher ? `<span class="github-publisher">${icon('github')} @${e(publisher)} 发布</span>` : ''}</div><p class="detail-description">${e(task.description)}</p><div class="detail-block"><h3>下一步</h3><p>${e(task.next)}</p></div><div class="detail-block"><h3>怎样算完成</h3><p>${e(task.acceptance)}</p></div><p class="modal-note">${task.issue ? (task.issue.project ? '阶段与状态来自 GitHub Project 的 Phase、Status 字段；完成后关闭 Issue。' : '此任务尚未加入 Project。加入后设置 Phase 与 Status，完成后关闭 Issue。') : '这是起步计划。创建带有任务编号的 Issue 后，网站会读取发布者和状态。建议分工可在 data/space.json 修改。'}</p><div class="modal-actions">${task.issue ? external(task.issue.html_url, '打开任务与讨论', 'button primary') : `<button class="button primary" data-create-task="${e(task.id)}">${icon('github')}创建关联 Issue</button>`}<button class="button" data-task-record="${e(task.id)}">${icon('logs')}为此任务写记录</button></div>`);
 }
 function ritual() {
   openModal(`<div class="eyebrow">OUR WORKING AGREEMENT</div><h2 id="modal-title">异地，也能一起推进。</h2><div class="handbook"><h3>一人主责，一人复现</h3><p>每人同时主责一项任务。里程碑结束时，伙伴按记录复现，再补齐遗漏步骤。</p><h3>每次收工，留两分钟</h3><p>写下本次完成、证据、卡点、下一步和需要怎样帮助。忙的一周不补打卡，从下一步接着做。</p><h3>每周短同步，每两周一起动手</h3><p>建议每周约 25 分钟看成果、解阻塞、选下一步；每两周约一次较长联调。时间由你们共同约定。</p><h3>远程结对实验</h3><p>现场操作员负责实物动作和停止运动，远程观察员看日志、核对步骤、记录结果。没有硬件的一方可独立推进仿真和分析。</p><h3>遇到问题，分清证据与猜测</h3><p>带上版本、复现步骤、预期、实际结果和已尝试的方法。来回两三轮仍不清楚，就约一次语音。</p><h3>说出具体的感谢</h3><p>回顾时各说一项“对方做的事情怎样帮到了我”。奖励共同成果，不比较学习时长。</p></div><div class="modal-actions">${button('close-modal', '记住了', 'check', 'button primary')}</div>`);
@@ -261,7 +284,7 @@ function reproduce() {
 
 async function syncIssues(refresh = false) {
   const request = ++state.request;
-  state.issues = []; state.discussions = []; state.repositories = []; state.discussionCategories = []; state.warnings = []; state.syncError = ''; state.limited = false;
+  state.issues = []; state.discussions = []; state.repositories = []; state.discussionCategories = []; state.taskHistory = null; state.warnings = []; state.syncError = ''; state.limited = false;
   if (!repoUrl(config)) { state.sync = 'idle'; renderShell(); return; }
   let matchingSnapshot = snapshotMatches(snapshot, config);
   const mapOwners = issues => issues.map(issue => {
@@ -273,6 +296,7 @@ async function syncIssues(refresh = false) {
     state.repositories = snapshot.repositories || [{ repository: snapshot.repository, labels: snapshot.labels || [] }];
     state.discussions = snapshot.discussions || [];
     state.discussionCategories = snapshot.discussionCategories || [];
+    state.taskHistory = snapshot.taskHistory || null;
     state.warnings = snapshot.warnings || [];
     state.limited = snapshot.limited;
   };
